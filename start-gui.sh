@@ -3,6 +3,8 @@
 set -e
 
 DISPLAY_NUM="${DISPLAY#:}"
+VNC_PORT="${VNC_PORT:-5900}"
+NOVNC_PORT="${NOVNC_PORT:-6080}"
 
 log() { echo "[start-gui] $*"; }
 
@@ -24,24 +26,34 @@ fi
 log "start openbox"
 openbox >/tmp/openbox.log 2>&1 &
 
-# ---------- 3. VNC 服务（5900） ----------
+# ---------- 3. VNC 服务 ----------
 if [ "${ENABLE_VNC:-1}" = "1" ]; then
-  VNC_ARGS=(-display "$DISPLAY" -forever -shared -rfbport 5900 -noxdamage -repeat)
+  VNC_ARGS=(-display "$DISPLAY" -forever -shared -rfbport "$VNC_PORT" -noxdamage -repeat)
   if [ -n "${VNC_PASSWORD:-}" ]; then
     mkdir -p /tmp/vnc
     x11vnc -storepasswd "$VNC_PASSWORD" /tmp/vnc/pass >/dev/null 2>&1
     VNC_ARGS+=(-rfbauth /tmp/vnc/pass)
-    log "x11vnc with password"
+    log "x11vnc with password on ${VNC_PORT}"
   else
     VNC_ARGS+=(-nopw)
-    log "x11vnc without password, set VNC_PASSWORD for safety"
+    log "x11vnc on ${VNC_PORT} without password, set VNC_PASSWORD for safety"
   fi
   x11vnc "${VNC_ARGS[@]}" >/tmp/x11vnc.log 2>&1 &
+  sleep 1
+  if ! pgrep -f "x11vnc -display" >/dev/null 2>&1; then
+    log "WARNING: x11vnc failed to start, port ${VNC_PORT} may be in use; see /tmp/x11vnc.log"
+    tail -n 5 /tmp/x11vnc.log 2>/dev/null | sed 's/^/  | /'
+  fi
 
-  # ---------- 4. noVNC 网页端（6080） ----------
+  # ---------- 4. noVNC 网页端 ----------
   if [ "${ENABLE_NOVNC:-1}" = "1" ]; then
-    log "noVNC on 0.0.0.0:${NOVNC_PORT:-6080}"
-    websockify --web=/usr/share/novnc "${NOVNC_PORT:-6080}" 127.0.0.1:5900 >/tmp/novnc.log 2>&1 &
+    log "noVNC on 0.0.0.0:${NOVNC_PORT} -> 127.0.0.1:${VNC_PORT}"
+    websockify --web=/usr/share/novnc "$NOVNC_PORT" "127.0.0.1:${VNC_PORT}" >/tmp/novnc.log 2>&1 &
+    sleep 1
+    if ! pgrep -f "websockify" >/dev/null 2>&1; then
+      log "WARNING: websockify failed to start, port ${NOVNC_PORT} may be in use; see /tmp/novnc.log"
+      tail -n 5 /tmp/novnc.log 2>/dev/null | sed 's/^/  | /'
+    fi
   fi
 fi
 
